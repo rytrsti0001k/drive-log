@@ -1,16 +1,34 @@
 @font-face { font-family: 'Michroma'; src: url('../fonts/michroma-latin-400-normal.woff2') format('woff2'); font-display: swap; }
 @font-face { font-family: 'Share Tech Mono'; src: url('../fonts/share-tech-mono-latin-400-normal.woff2') format('woff2'); font-display: swap; }
-/* Shell around the 390 × 844 design screens. */
+/* Shell around the 390 × 844 design screens: edge to edge, no margins. */
 html, body { margin: 0; height: 100%; background: #F4F6F8; }
 body {
-  box-sizing: border-box;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  display: flex; justify-content: center; align-items: flex-start;
+  box-sizing: border-box; padding: 0;
   overflow: hidden; overscroll-behavior: none;
   -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 body.scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; }
-#stage { width: 390px; flex-shrink: 0; }
+#stage { width: var(--sw, 390px); }
+
+/* Stretch each fixed screen to the phone's edges (values set by fit() in app.js). */
+body:not(.scroll) .screen > div:first-child { width: var(--sw) !important; height: var(--sh) !important; }
+.screen > div:first-child > div[style*="width: 390px; height: 844px"],
+.screen [role="status"][style*="width: 390px; height: 844px"],
+.screen [role="status"] div[style*="width: 390px; height: 844px"] { width: 100% !important; height: 100% !important; }
+/* Line-art layered over the gauge follows the content it outlines. */
+.screen > div:first-child > svg[width="390"][height="844"] { transform: translate(var(--dx), var(--st)); }
+.screen [role="status"] svg[width="390"][height="844"] { transform: translate(var(--dx), var(--dyc)); }
+/* Keep content clear of the status bar and home bar; colours run underneath. */
+.screen[data-screen="Main"] > div:first-child,
+.screen[data-screen="History"] > div:first-child { padding-top: var(--st) !important; }
+.screen[data-screen="Main"] nav,
+.screen[data-screen="History"] nav { padding-bottom: var(--sb) !important; }
+.screen:is([data-screen="Recording"], [data-screen="GpsLost"], [data-screen="TransAm"], [data-screen="Paused"]) > div:first-child {
+  padding-top: calc(20px + var(--st)) !important; padding-bottom: calc(24px + var(--sb)) !important;
+}
+.screen[data-screen="Result"] > div:first-child {
+  padding-top: calc(16px + var(--st)) !important; padding-bottom: calc(24px + var(--sb)) !important;
+}
 .screen a { color: inherit; }
 input { -webkit-user-select: text; user-select: text; }

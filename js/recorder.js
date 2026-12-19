@@ -7,7 +7,7 @@ import { haversine } from './util.js';
 const TICK_MS = 200;
 const SAVE_MS = 10000;
 const G_STORE_MS = 500;
-const GAP_MS = 5000;          // no fix for this long = GPS lost
+const GAP_MS = 12000;         // a fix older than this is not used as the starting point
 const TA_ON_KMH = 100, TA_ON_MS = 10000;
 const TA_OFF_KMH = 80, TA_OFF_MS = 20000;
 const ENV_BINS = 12;
@@ -115,7 +115,6 @@ export class Recorder {
     const d = this.drive;
     const last = d.points[d.points.length - 1];
     let flag = this.nextFlag;
-    if (!flag && last && fix.t - last.t > GAP_MS) flag = 1;
     if (last && flag !== 2) {
       const dist = haversine(last.la, last.lo, fix.la, fix.lo);
       const dt = (fix.t - last.t) / 1000;
@@ -146,7 +145,8 @@ export class Recorder {
     // GPS lost / back
     const lost = sensors.gpsLost;
     if (this.state === 'recording') {
-      if (lost && !this.lost) { this.lost = true; this.lostSince = sensors.lastFixAt || now; }
+      // The next point after a dropout is marked so the route shows the gap.
+      if (lost && !this.lost) { this.lost = true; this.lostSince = sensors.lastFixAt || now; if (!this.nextFlag) this.nextFlag = 1; }
       if (!lost && this.lost) { this.lost = false; d.stats.gapMs += now - this.lostSince; }
     }
     if (this.state === 'recording') {

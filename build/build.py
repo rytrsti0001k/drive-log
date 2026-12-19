@@ -79,7 +79,10 @@ def screen_main(t):
 
 def screen_recording(t):
     t = rep(t, r'<g style="animation: gaugeStatic 1\.5s linear both">.*?</g>',
-            '<g style="animation: gaugeStatic 1.5s linear both">${v.gaugeArcs}</g>', regex=True)
+            '<g style="${v.gaugeStaticStyle}">${v.gaugeArcs}</g>', regex=True)
+    # The opening sweep plays only when recording starts, not on every return to this screen.
+    t = rep(t, 'style="opacity: 0; stroke-dashoffset: 100; animation: gaugeSweep 1.5s cubic-bezier(.4,0,.2,1) both"',
+            'style="${v.gaugeSweepStyle}"')
     t = rep(t, r'aria-label="速度計。[^"]*"', 'aria-label="速度計"', regex=True)
     t = rep(t, 'font-size="78" text-anchor="middle">62</text>', 'font-size="${v.speedSize}" text-anchor="middle">${v.speedText}</text>')
     t = stats_row(t, '24:36')

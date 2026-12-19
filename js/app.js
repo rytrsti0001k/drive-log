@@ -6,6 +6,7 @@ import { recorder, recoverUnfinished } from './recorder.js';
 import { getDrive, putDrive, deleteDrive, allDrives, requestPersistence } from './store.js';
 import { vMain, vRecording, vGpsLost, vTransAm, vPaused, vResult, vHistory } from './views.js';
 import { morph } from './morph.js';
+import { layout } from './layout.js';
 
 const stage = document.getElementById('stage');
 
@@ -13,7 +14,7 @@ const ui = {
   screen: 'Main',            // Main | Live | Result | History
   check: { running: false, done: false, step: 0, ok: [false, false, false, false], notes: ['未確認', '', '', ''], fail: '' },
   holding: false, holdDone: false, popup: false,
-  liveScreen: null, taEnteredAt: 0, taIntroSpeed: 0,
+  liveScreen: null, taEnteredAt: 0, taIntroSpeed: 0, taIntroFor: 0, gaugeIntro: false,
   drive: null, editing: false, draft: null, from: 'History',
   drives: [],
 };
@@ -29,9 +30,16 @@ function currentTemplate() {
     else if (recorder.lost || sensors.gpsLost) s = 'GpsLost';
     else if (recorder.ta.active) s = 'TransAm';
     else s = 'Recording';
-    if (s === 'TransAm' && ui.liveScreen !== 'TransAm') {
-      ui.taEnteredAt = Date.now();
-      ui.taIntroSpeed = Math.round(sensors.speedKmh || 0);
+    if (s !== ui.liveScreen) {
+      // Opening effects play once: the gauge sweep when recording starts, the
+      // TRANS-AM intro when that mode switches on. Coming back after a GPS
+      // dropout or a pause shows the screen as it is, without replaying them.
+      ui.gaugeIntro = s === 'Recording' && ui.liveScreen === null;
+      if (s === 'TransAm' && ui.taIntroFor !== recorder.ta.since) {
+        ui.taIntroFor = recorder.ta.since;
+        ui.taEnteredAt = Date.now();
+        ui.taIntroSpeed = Math.round(sensors.speedKmh || 0);
+      }
     }
     ui.liveScreen = s;
     return s;
@@ -47,6 +55,7 @@ const VALS = {
 let shownTemplate = null;
 function render() {
   const name = currentTemplate();
+  if (name !== shownTemplate) fit(SCROLL_SCREENS.has(name));
   const v = VALS[name]();
   if (!v) return;
   const html = T[name](v);
@@ -55,7 +64,6 @@ function render() {
     shownTemplate = name;
     document.body.classList.toggle('scroll', SCROLL_SCREENS.has(name));
     window.scrollTo(0, 0);
-    fit();
   } else {
     const next = document.createElement('div');
     next.innerHTML = html;
@@ -68,17 +76,40 @@ setInterval(() => {
   if (ui.screen === 'Live' || (ui.screen === 'Main' && (ui.check.running || ui.holding))) render();
 }, 250);
 
-// The design is a 390 × 844 screen; zoom it to the phone's visible area.
-function fit() {
-  const cs = getComputedStyle(document.body);
-  const w = window.innerWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const h = window.innerHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const scroll = document.body.classList.contains('scroll');
-  const z = scroll ? w / 390 : Math.min(w / 390, h / 844);
-  stage.style.zoom = String(Math.min(z, 2));
+// The design is a 390 × 844 screen. It is zoomed so its contents fit between
+// the status bar and the home bar, and the screen itself is stretched to the
+// phone's edges (backgrounds, tab bar and overlays reach every edge; the extra
+// room goes to the sides and into the safe areas).
+const probe = document.createElement('div');
+probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;'
+  + 'padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0';
+document.body.appendChild(probe);
+
+let lastScroll = null;
+function fit(scroll = lastScroll) {
+  lastScroll = !!scroll;
+  const W = window.innerWidth, H = window.innerHeight;
+  const ps = getComputedStyle(probe);
+  const st = parseFloat(ps.paddingTop) || 0, sb = parseFloat(ps.paddingBottom) || 0;
+  const z = Math.min(scroll ? W / 390 : Math.min(W / 390, (H - st - sb) / 844), 2);
+  const L = layout;
+  L.w = scroll ? 390 : W / z; L.h = H / z;
+  L.top = st / z; L.bottom = sb / z; L.dx = (L.w - 390) / 2;
+  const sig = [L.w, L.h, L.top, L.bottom].map((n) => n.toFixed(1)).join(',');
+  const changed = sig !== L.sig;
+  L.sig = sig;
+  const root = document.documentElement.style;
+  root.setProperty('--sw', L.w + 'px'); root.setProperty('--sh', L.h + 'px');
+  root.setProperty('--st', L.top + 'px'); root.setProperty('--sb', L.bottom + 'px');
+  root.setProperty('--dx', L.dx + 'px'); root.setProperty('--dyc', (L.h - 844) / 2 + 'px');
+  stage.style.zoom = String(z);
+  return changed;
 }
-window.addEventListener('resize', fit);
-window.addEventListener('orientationchange', () => setTimeout(fit, 300));
+function refit() {
+  if (fit() && shownTemplate) { shownTemplate = null; render(); }
+}
+window.addEventListener('resize', refit);
+window.addEventListener('orientationchange', () => setTimeout(refit, 300));
 
 function go(screen) {
   ui.screen = screen;
@@ -226,6 +257,7 @@ window.addEventListener('beforeunload', (e) => { if (recorder.active) { e.preven
   requestPersistence();
   try { await recoverUnfinished(); } catch (e) { /* storage unavailable */ }
   render();
-  fit();
+  // Screen previews for development: open the app with #preview.
+  if (location.hash === '#preview') window.__driveLog = { ui, go, render, recorder, sensors };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

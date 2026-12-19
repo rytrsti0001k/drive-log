@@ -11,6 +11,15 @@ import { Ema, WindowAvg, haversine, wrap180, clamp } from './util.js';
 const G0 = 9.80665;
 const SIGN_KEY = 'drive-log.signs.v1';
 
+// iPhone Safari does not send positions at a steady rate: they slow down or
+// pause while the car is stopped, and arrive late or with poor accuracy near
+// tall buildings and under elevated roads. A short silence is therefore not a
+// lost signal. GPS counts as lost only after these gaps without a usable fix:
+const LOST_MOVING_MS = 12000;     // while driving
+const LOST_STOPPED_MS = 60000;    // while stopped (last speed under 5 km/h)
+const POOR_GRACE_MS = 20000;      // extra time while poor-accuracy fixes still arrive
+const WATCHDOG_MS = 15000;        // restart the position watch after this long with no callback at all
+
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const scale = (a, k) => ({ x: a.x * k, y: a.y * k, z: a.z * k });
@@ -40,6 +49,9 @@ export class Sensors {
     this.watchId = null;
     this.fix = null;            // last accepted fix
     this.lastFixAt = 0;
+    this.lastSeenAt = 0;        // any position, including poor accuracy
+    this.lastCallbackAt = 0;    // any answer from the watch, including errors
+    this.watchdog = null;
     this.speedEma = new Ema(1.2);
     this.speedKmh = null;
     this.heading = null;
@@ -112,11 +124,25 @@ export class Sensors {
 
   startGps() {
     if (this.watchId !== null || !navigator.geolocation) return;
+    this.lastCallbackAt = Date.now();
+    // No timeout: on iPhone a timeout only produces error callbacks while the
+    // car is stopped; the watch keeps running either way.
     this.watchId = navigator.geolocation.watchPosition(
-      (p) => this.onFix(p),
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+      (p) => { this.lastCallbackAt = Date.now(); this.onFix(p); },
+      () => { this.lastCallbackAt = Date.now(); },
+      { enableHighAccuracy: true, maximumAge: 0 },
     );
+    if (!this.watchdog) this.watchdog = setInterval(() => this.checkWatch(), 5000);
+  }
+
+  // A watch that has gone completely silent is started again. This helps when
+  // the browser stops delivering after the app was briefly in the background.
+  checkWatch() {
+    if (this.watchId === null || document.visibilityState !== 'visible') return;
+    if (Date.now() - this.lastCallbackAt < WATCHDOG_MS) return;
+    navigator.geolocation.clearWatch(this.watchId);
+    this.watchId = null;
+    this.startGps();
   }
 
   async requestWake() {
@@ -235,6 +261,7 @@ export class Sensors {
   onFix(p) {
     const c = p.coords;
     const t = p.timestamp || Date.now();
+    this.lastSeenAt = Date.now();
     if (c.accuracy > 50) { this.emit('poorfix', c.accuracy); return; }
     const prev = this.fix;
     let mps = c.speed != null && c.speed >= 0 ? c.speed : null;
@@ -293,7 +320,14 @@ export class Sensors {
     }
   }
 
-  get gpsLost() { return !this.fix || Date.now() - this.lastFixAt > 5000; }
+  get gpsLost() {
+    if (!this.fix) return true;
+    const now = Date.now();
+    const stopped = (this.speedKmh || 0) < 5;
+    let limit = stopped ? LOST_STOPPED_MS : LOST_MOVING_MS;
+    if (now - this.lastSeenAt < 5000) limit += POOR_GRACE_MS;
+    return now - this.lastFixAt > limit;
+  }
   get calibrated() { return !!this.u; }
   // Without GPS altitude the grade comes from the phone's tilt alone.
   resetGradeHistory() { this.altHist = []; }

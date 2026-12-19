@@ -1,9 +1,9 @@
 // Offline support: keep the app files on the phone so it starts without a signal.
-const VERSION = 'drive-log-v1';
+const VERSION = 'drive-log-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/screens.css',
-  'js/app.js', 'js/templates.js', 'js/views.js', 'js/sensors.js', 'js/recorder.js', 'js/store.js', 'js/util.js', 'js/morph.js',
+  'js/app.js', 'js/templates.js', 'js/views.js', 'js/sensors.js', 'js/recorder.js', 'js/store.js', 'js/util.js', 'js/morph.js', 'js/layout.js',
   'fonts/michroma-latin-400-normal.woff2', 'fonts/share-tech-mono-latin-400-normal.woff2',
   'img/car_top.png', 'img/car_side.png', 'img/keepawake.mp4', 'img/icon-180.png', 'img/icon-192.png', 'img/icon-512.png',
 ];

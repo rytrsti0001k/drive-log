@@ -6,23 +6,26 @@ import {
   fmtMinSec, fmtDuration, dateDot, dateDotWd, dateJa, hhmm, defaultTitle,
   clamp, speedColor, projector,
 } from './util.js';
+import { layout } from './layout.js';
 
 // ---------- shared pieces ----------
 
 const KEY_LABELS = ['ENGINE CHECK\nLAMP', 'AT\nWARNING LIGHT', 'TIRE PRESSURE\nWARNING LIGHT', 'BRAKE\nWARNING LIGHT', 'EPS\nWARNING LIGHT', 'COOLANT TEMP\nWARNING LIGHT', 'CHARGE\nWARNING LIGHT', 'OIL PRESSURE\nWARNING LIGHT', 'HYBRID SYSTEM\nWARNING LIGHT', 'MASTER\nWARNING', 'SEAT BELT\nWARNING LIGHT', 'DOOR AJAR\nWARNING LIGHT'];
 const keyCache = {};
 // Background "keys" (warning lamp switches); rows from r0 to 5 on both sides.
+// Right-hand keys follow the right edge, and all keys sit below the status bar.
 export function keys(r0) {
-  if (keyCache[r0]) return keyCache[r0];
+  const ck = r0 + '|' + layout.sig;
+  if (keyCache[ck]) return keyCache[ck];
   const out = [], H = 76, G = 22;
   const dur = (i) => 7 + ((i * 5 + 3) % 7);
   const del = (i) => (-(((i * 7 + 2) % 12) * 0.97)).toFixed(2);
   for (let r = r0; r < 6; r++) {
-    const y = 139 + r * (H + G);
+    const y = +(139 + r * (H + G) + layout.top).toFixed(1);
     out.push({ x: -30, y, d: dur(r), t: del(r), label: KEY_LABELS[r], no: 'No.' + (r + 1) });
-    out.push({ x: 324, y, d: dur(r + 6), t: del(r + 6), label: KEY_LABELS[r + 6], no: 'No.' + (r + 7) });
+    out.push({ x: +(324 + 2 * layout.dx).toFixed(1), y, d: dur(r + 6), t: del(r + 6), label: KEY_LABELS[r + 6], no: 'No.' + (r + 7) });
   }
-  return (keyCache[r0] = out);
+  return (keyCache[ck] = out);
 }
 
 // Round gauge: θ(v) = 135° + 1.5° per km/h, 0–180 km/h.
@@ -165,11 +168,16 @@ export function vMain(ui) {
   };
 }
 
-export function vRecording() {
+export function vRecording(ui) {
   const now = Date.now();
   const c = liveCommon(now);
   const v = Math.round(sensors.speedKmh || 0);
-  return { ...c, ...gaugeMarks(c.avg, c.mx), gaugeArcs: gaugeArcs(v), speedText: String(v), speedSize: v >= 100 ? 60 : 78 };
+  const intro = !!ui.gaugeIntro;
+  return {
+    ...c, ...gaugeMarks(c.avg, c.mx), gaugeArcs: gaugeArcs(v), speedText: String(v), speedSize: v >= 100 ? 60 : 78,
+    gaugeStaticStyle: intro ? 'animation: gaugeStatic 1.5s linear both' : '',
+    gaugeSweepStyle: intro ? 'opacity: 0; stroke-dashoffset: 100; animation: gaugeSweep 1.5s cubic-bezier(.4,0,.2,1) both' : 'opacity: 0',
+  };
 }
 
 export function vGpsLost() {
