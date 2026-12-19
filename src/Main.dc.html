@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>待機・開始</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Michroma&family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1F56E0}a:hover{color:#123A9E}
+button{-webkit-tap-highlight-color:transparent}
+button:focus:not(:focus-visible){outline:none}
+button:active{background-color:transparent}
+@keyframes acceptIn{0%{opacity:0;transform:translateX(10px)}45%{opacity:1;transform:translateX(0)}60%{opacity:.1;transform:translateX(0)}78%{opacity:1;transform:translateX(0)}100%{opacity:1;transform:translateX(0)}}
+@keyframes bgspin{to{transform:rotate(360deg)}}
+@keyframes bgspinr{to{transform:rotate(-360deg)}}
+@keyframes bgflow{to{stroke-dashoffset:-104}}
+@keyframes keyPress{0%,88%,100%{transform:translateY(0);background-color:#ECEFF2}91%,96%{transform:translateY(6px);background-color:#E0E5EA}}
+@keyframes popIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+@keyframes labelBlink{0%{opacity:0}22%{opacity:1}38%{opacity:.1}56%{opacity:1}72%{opacity:.1}100%{opacity:1}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+</helmet>
+<div style="position: relative; isolation: isolate; overflow: hidden; width: 390px; height: 844px; box-sizing: border-box; background: #F4F6F8; color: #15181C; font-family: 'Michroma', 'Noto Sans JP', sans-serif; display: flex; flex-direction: column">
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 390px; height: 844px; z-index: -1; overflow: hidden; pointer-events: none">
+<sc-for list="{{ keys }}" as="k" hint-placeholder-count="0">
+<div style="position: absolute; left: {{k.x}}px; top: {{k.y}}px; width: 96px; height: 76px; background: #C3CAD2; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px)">
+<div style="position: absolute; left: 0; top: 0; width: 96px; height: 69px; box-sizing: border-box; background: linear-gradient(135deg, #CDD3DA 8.1px, transparent 0) top left / 24px 24px no-repeat border-box, linear-gradient(225deg, #CDD3DA 8.1px, transparent 0) top right / 24px 24px no-repeat border-box, linear-gradient(315deg, #CDD3DA 8.1px, transparent 0) bottom right / 24px 24px no-repeat border-box, linear-gradient(45deg, #CDD3DA 8.1px, transparent 0) bottom left / 24px 24px no-repeat border-box, #ECEFF2; border: 1px solid #CDD3DA; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px); animation: keyPress {{k.d}}s ease-in-out {{k.t}}s infinite">
+<span style="position: absolute; left: 0; top: 8px; width: 94px; text-align: center; font-family: 'Share Tech Mono', monospace; font-size: 7px; line-height: 1; letter-spacing: 0.04em; white-space: pre-line; color: #C3CAD2">{{k.label}}</span>
+<span style="position: absolute; left: 0; bottom: 9px; width: 94px; text-align: center; font-family: 'Share Tech Mono', monospace; font-size: 7px; line-height: 1; letter-spacing: 0.04em; white-space: nowrap; color: #C3CAD2">{{k.no}}</span>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="padding: 20px 20px 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; justify-content: space-between; font-family: 'Share Tech Mono', 'Noto Sans JP', monospace; font-size: 13px; letter-spacing: 0.08em">
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="background: linear-gradient(135deg, #15181C 4.4px, transparent 0) top left / 12px 12px no-repeat border-box, linear-gradient(225deg, #15181C 4.4px, transparent 0) top right / 12px 12px no-repeat border-box, linear-gradient(315deg, #15181C 4.4px, transparent 0) bottom right / 12px 12px no-repeat border-box, linear-gradient(45deg, #15181C 4.4px, transparent 0) bottom left / 12px 12px no-repeat border-box; border: 1.5px solid #15181C; padding: 1px 10px; clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px)">STANDBY</span>
+<span style="color: #4A525C">DRIVE LOG / 待機</span>
+</div>
+<span style="color: #4A525C">10.10 SAT</span>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<h1 aria-label="DRIVE LOG" style="margin: 0; display: flex; align-items: baseline; gap: 8px; font-family: 'Michroma', sans-serif; font-size: 22px; font-weight: 400; line-height: 1.2; letter-spacing: 0.1em">
+<span>DRIVE</span>
+<span style="color: transparent; -webkit-text-stroke: 1.2px #15181C">LOG</span>
+</h1>
+<button type="button" onClick="{{ runCheck }}" style="height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center">
+<span style="height: 30px; padding: 0 10px 0 8px; display: flex; align-items: center; gap: 8px; border-left: 4px solid {{checkDot}}; border-top: 1.5px solid #15181C; border-bottom: 1.5px solid #15181C; border-right: 1.5px solid #15181C; background: rgba(255, 255, 255, 0.55); color: #15181C; font-family: 'Share Tech Mono', monospace; font-size: 12px; letter-spacing: 0.12em; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%)">{{checkLabel}}</span>
+</button>
+</div>
+</div>
+<div style="padding: 16px 20px 0; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'Share Tech Mono', 'Noto Sans JP', monospace; font-size: 11px; color: #4A525C">PRE-CHECK 記録前チェック</div>
+<div style="filter: drop-shadow(4px 4px 0 #CDD3DA)">
+<div class="chk" style="background: linear-gradient(135deg, #C9D0D8 6.7px, transparent 0) top left / 20px 20px no-repeat border-box, linear-gradient(225deg, #C9D0D8 6.7px, transparent 0) top right / 20px 20px no-repeat border-box, linear-gradient(315deg, #C9D0D8 6.7px, transparent 0) bottom right / 20px 20px no-repeat border-box, linear-gradient(45deg, #C9D0D8 6.7px, transparent 0) bottom left / 20px 20px no-repeat border-box, #FFFFFF; border: 1px solid #C9D0D8; clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #E6EAEE">
+<div style="display: flex; flex-direction: column; gap: 2px; font-family: 'Noto Sans JP', sans-serif">
+<span style="font-size: 15px; font-weight: 700">GPS 受信</span>
+<span style="font-size: 12px; color: #4A525C">{{gpsNote}}</span>
+</div>
+<span style="background: {{bg1}}; animation: {{anim1}}; color: #FFFFFF; font-family: 'Share Tech Mono', monospace; font-size: 12px; letter-spacing: 0.06em; padding: 3px 8px; clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px)">{{tag1}}</span>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #E6EAEE">
+<div style="display: flex; flex-direction: column; gap: 2px; font-family: 'Noto Sans JP', sans-serif">
+<span style="font-size: 15px; font-weight: 700">加速度センサー</span>
+<span style="font-size: 12px; color: #4A525C">G マップの計測に使用</span>
+</div>
+<span style="background: {{bg2}}; animation: {{anim2}}; color: #FFFFFF; font-family: 'Share Tech Mono', monospace; font-size: 12px; letter-spacing: 0.06em; padding: 3px 8px; clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px)">{{tag2}}</span>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #E6EAEE">
+<div style="display: flex; flex-direction: column; gap: 2px; font-family: 'Noto Sans JP', sans-serif">
+<span style="font-size: 15px; font-weight: 700">センサー校正</span>
+<span style="font-size: 12px; color: #4A525C">停車中に重力方向を取得</span>
+</div>
+<span style="background: {{bg3}}; animation: {{anim3}}; color: #FFFFFF; font-family: 'Share Tech Mono', monospace; font-size: 12px; letter-spacing: 0.06em; padding: 3px 8px; clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px)">{{tag3}}</span>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px">
+<div style="display: flex; flex-direction: column; gap: 2px; font-family: 'Noto Sans JP', sans-serif">
+<span style="font-size: 15px; font-weight: 700">画面の常時点灯</span>
+<span style="font-size: 12px; color: #4A525C">記録中は画面を消灯しません</span>
+</div>
+<span style="background: {{bg4}}; animation: {{anim4}}; color: #FFFFFF; font-family: 'Share Tech Mono', monospace; font-size: 12px; letter-spacing: 0.06em; padding: 3px 8px; clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px)">{{tag4}}</span>
+</div>
+</div>
+</div>
+<div style="font-family: 'Noto Sans JP', sans-serif; font-size: 12px; line-height: 1.7; color: #4A525C; text-align: center">スマートフォンをホルダーに固定してから開始してください。</div>
+</div>
+<div style="flex-grow: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+<button type="button" aria-label="記録開始（1.5秒長押し）" onPointerDown="{{ holdStart }}" onPointerUp="{{ holdCancel }}" onPointerLeave="{{ holdCancel }}" onPointerCancel="{{ holdCancel }}" onKeyDown="{{ holdKeyDown }}" onKeyUp="{{ holdCancel }}" onContextMenu="{{ noMenu }}" style="position: relative; filter: drop-shadow(0 7px 0 #B9C1CA); width: 216px; height: 216px; padding: 0; border: 0; background: transparent; display: block; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; appearance: none; -webkit-appearance: none">
+<svg aria-hidden="true" width="216" height="216" viewBox="0 0 300 300" fill="none"><path d="M150 8L273 79V221L150 292L27 221V79Z" stroke="#C9D0D8" stroke-width="11" stroke-linejoin="round"></path><path d="M150 8L273 79V221L150 292L27 221V79Z" pathLength="100" stroke="#1F56E0" stroke-width="11" stroke-linejoin="round" stroke-dasharray="100" style="stroke-dashoffset: {{ringOffset}}; transition: stroke-dashoffset {{ringDur}} linear"></path><polygon points="150,28 255.7,89 255.7,211 150,272 44.3,211 44.3,89" fill="#15181C"></polygon><path d="M150 44L241.8 97V203" stroke="{{arcColor}}" stroke-width="8" stroke-linejoin="round"></path><path d="M150 256L58.2 203V97" stroke="#4A525C" stroke-width="2.5" stroke-linejoin="round"></path></svg>
+<span style="position: absolute; left: 0; top: 0; width: 216px; height: 216px; display: flex; align-items: center; justify-content: center; pointer-events: none">
+<sc-if value="{{ ready }}" hint-placeholder-val="{{ false }}">
+<span style="display: flex; flex-direction: column; align-items: center; gap: 5px; animation: labelBlink .8s linear both">
+<span style="font-family: 'Noto Sans JP', sans-serif; font-size: 21px; font-weight: 400; line-height: 1.2; letter-spacing: 0.14em; margin-right: -0.14em; color: #F4F6F8">記録開始</span>
+<span style="font-family: 'Michroma', sans-serif; font-size: 11px; letter-spacing: 0.16em; color: #7FDCF5">START</span>
+</span>
+</sc-if>
+<sc-if value="{{ standby }}" hint-placeholder-val="{{ true }}">
+<span style="display: flex; flex-direction: column; align-items: center; gap: 5px">
+<span style="font-family: 'Noto Sans JP', sans-serif; font-size: 20px; font-weight: 400; line-height: 1.2; letter-spacing: 0.14em; margin-right: -0.14em; color: #F4F6F8">スタンバイ</span>
+<span style="font-family: 'Michroma', sans-serif; font-size: 11px; letter-spacing: 0.16em; color: #FF9A9A">STANDBY</span>
+</span>
+</sc-if>
+</span>
+</button>
+<div style="font-family: 'Share Tech Mono', 'Noto Sans JP', monospace; font-size: 12px; color: #4A525C; letter-spacing: 0.06em">{{hintText}}</div>
+<a href="LightRecording.dc.html" ref="{{ setLink }}" tabindex="-1" aria-hidden="true" style="position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0">記録中画面へ</a>
+</div>
+<p style="margin: 0; padding: 0 24px 16px; font-family: 'Share Tech Mono', monospace; font-size: 11px; line-height: 1.6; letter-spacing: 0.08em; text-align: center; color: #BCC4CC">KEEP YOUR EYES ON THE ROAD WHILE DRIVING.<br>KEEP OPERATION OF THIS APP TO A MINIMUM.</p>
+<nav style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid #C9D0D8; background: #FFFFFF">
+<a href="Main.dc.html" style="height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: #15181C; border-top: 4px solid #15181C; box-sizing: border-box">
+<span style="font-family: 'Noto Sans JP', sans-serif; font-size: 14px; font-weight: 700">記録</span>
+<span style="font-family: 'Share Tech Mono', monospace; font-size: 11px; letter-spacing: 0.14em">DRIVE</span>
+</a>
+<a href="History.dc.html" style="height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: #4A525C; border-top: 4px solid #FFFFFF; box-sizing: border-box">
+<span style="font-family: 'Noto Sans JP', sans-serif; font-size: 14px; font-weight: 500">履歴</span>
+<span style="font-family: 'Share Tech Mono', monospace; font-size: 11px; letter-spacing: 0.14em">LOG</span>
+</a>
+</nav>
+<sc-if value="{{ popup }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="position: absolute; left: 0; top: 0; width: 390px; height: 844px; z-index: 5; pointer-events: none; background: rgba(21, 24, 28, 0.35); display: flex; align-items: center; justify-content: center">
+<div style="filter: drop-shadow(6px 6px 0 #8C96A1); animation: popIn .18s ease-out both">
+<div style="width: 300px; box-sizing: border-box; background: #FFFFFF; border-top: 6px solid #E5484D; padding: 18px 20px 20px; display: flex; flex-direction: column; align-items: center; gap: 6px; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px)">
+<div style="font-family: 'Share Tech Mono', monospace; font-size: 12px; color: #4A525C; letter-spacing: 0.14em">CONNECTION CHECK</div>
+<div style="font-family: 'Noto Sans JP', sans-serif; font-size: 28px; font-weight: 700">接続確認中</div>
+<div style="font-family: 'Noto Sans JP', sans-serif; font-size: 12px; line-height: 1.7; color: #4A525C; text-align: center">すべての項目が ACCEPTED になると<br>記録を開始できます</div>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"gpsOk":{"editor":"boolean","default":true,"section":"接続状態"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+componentWillUnmount() {
+if (this._stepTimer) { clearInterval(this._stepTimer); this._stepTimer = null; }
+if (this._checkTimer) { clearTimeout(this._checkTimer); this._checkTimer = null; }
+if (this._popTimer) { clearTimeout(this._popTimer); this._popTimer = null; }
+if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+}
+renderVals() {
+var self = this;
+var s = this.state || {};
+var holding = !!s.holding;
+var done = !!s.done;
+var gpsOk = (this.props || {}).gpsOk !== false;
+var step = s.step || 0;
+var ready = step >= 4 && !!s.checked && gpsOk;
+function ok(i) { return step > i && (i !== 0 || gpsOk); }
+function bg(i) { return ok(i) ? '#1F56E0' : '#D4322C'; }
+function tag(i) { return ok(i) ? 'ACCEPTED' : 'DISCONNECTED'; }
+function anim(i) { return ok(i) ? 'acceptIn .7s ease-out both' : 'none'; }
+var runCheck = function () {
+if (self._stepTimer || self._checkTimer) { return; }
+self.setState({ step: 0, checked: false, checking: true });
+var n = 0;
+self._stepTimer = setInterval(function () {
+n += 1;
+self.setState({ step: n });
+if (n >= 4) {
+clearInterval(self._stepTimer);
+self._stepTimer = null;
+self._checkTimer = setTimeout(function () { self._checkTimer = null; self.setState({ checked: true, checking: false }); }, 700);
+}
+}, 300);
+};
+this._ready = ready;
+var start = function () {
+if (!self._ready) {
+self.setState({ popup: true });
+if (self._popTimer) { clearTimeout(self._popTimer); }
+self._popTimer = setTimeout(function () { self._popTimer = null; self.setState({ popup: false }); }, 1600);
+return;
+}
+if (self._timer || (self.state || {}).done) { return; }
+self.setState({ holding: true });
+self._timer = setTimeout(function () {
+self._timer = null;
+self.setState({ holding: false, done: true });
+if (self._link) { self._link.click(); }
+setTimeout(function () { self.setState({ done: false }); }, 600);
+}, 1500);
+};
+var cancel = function () {
+if (self._timer) { clearTimeout(self._timer); self._timer = null; }
+if ((self.state || {}).holding) { self.setState({ holding: false }); }
+};
+return {
+bg1: bg(0), bg2: bg(1), bg3: bg(2), bg4: bg(3),
+tag1: tag(0), tag2: tag(1), tag3: tag(2), tag4: tag(3),
+anim1: anim(0), anim2: anim(1), anim3: anim(2), anim4: anim(3),
+gpsNote: ok(0) ? '誤差 ±5 m' : ((step > 0 && !gpsOk) ? '信号を受信できません' : '未確認'),
+runCheck: runCheck,
+checkLabel: s.checking ? 'CHECKING…' : (step >= 4 ? 'RE-CHECK' : 'SYSTEM CHECK'),
+checkDot: s.checking ? '#8C96A1' : (ready ? '#1F56E0' : '#D4322C'),
+keys: this._keys || (this._keys = (function () {
+var out = [], H = 76, G = 22;
+for (var r = 0; r < 6; r++) {
+var y = 139 + r * (H + G);
+var dur = function (i) { return 7 + ((i * 5 + 3) % 7); };
+var del = function (i) { return (-(((i * 7 + 2) % 12) * 0.97)).toFixed(2); };
+var L = ['ENGINE CHECK\nLAMP', 'AT\nWARNING LIGHT', 'TIRE PRESSURE\nWARNING LIGHT', 'BRAKE\nWARNING LIGHT', 'EPS\nWARNING LIGHT', 'COOLANT TEMP\nWARNING LIGHT', 'CHARGE\nWARNING LIGHT', 'OIL PRESSURE\nWARNING LIGHT', 'HYBRID SYSTEM\nWARNING LIGHT', 'MASTER\nWARNING', 'SEAT BELT\nWARNING LIGHT', 'DOOR AJAR\nWARNING LIGHT'];
+out.push({ x: -30, y: y, d: dur(r), t: del(r), tx: 51, label: L[r], no: 'No.' + (r + 1) });
+out.push({ x: 324, y: y, d: dur(r + 6), t: del(r + 6), tx: -1, label: L[r + 6], no: 'No.' + (r + 7) });
+}
+return out;
+})()),
+arcColor: ready ? '#35A8F0' : '#E5484D',
+popup: !!s.popup && !ready,
+ready: ready,
+standby: !ready,
+btnLabel: ready ? '記録開始' : 'スタンバイ',
+btnSize: ready ? '28' : '26',
+btnSub: ready ? 'START' : 'STANDBY',
+btnSubColor: ready ? '#7FDCF5' : '#FF9A9A',
+hintText: ready ? 'HOLD 1.5 SEC / 長押しで開始' : (s.checking ? 'CHECKING / 確認中' : (step >= 4 ? 'DISCONNECTED / 接続を確認してください' : 'SYSTEM CHECK を実行してください')),
+ringOffset: (holding || done) ? '0' : '100',
+ringDur: holding ? '1.5s' : '0.25s',
+holdStart: start,
+holdCancel: cancel,
+holdKeyDown: function (e) {
+if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); }
+},
+noMenu: function (e) { e.preventDefault(); },
+setLink: function (el) { self._link = el; }
+};
+}
+}
+</script>
+</body>
+</html>

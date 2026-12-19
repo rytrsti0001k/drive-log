@@ -1,0 +1,302 @@
+// Phone sensors: GPS, motion (acceleration + gyro), screen wake lock.
+//
+// Motion is turned into vehicle axes using the gravity direction measured
+// while parked (SYSTEM CHECK). Browsers differ in the sign conventions of the
+// motion API, and the phone may sit in its holder either way round, so the
+// signs of longitudinal G, lateral G and yaw are checked against what GPS sees
+// while driving and corrected automatically; the result is remembered.
+
+import { Ema, WindowAvg, haversine, wrap180, clamp } from './util.js';
+
+const G0 = 9.80665;
+const SIGN_KEY = 'drive-log.signs.v1';
+
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const scale = (a, k) => ({ x: a.x * k, y: a.y * k, z: a.z * k });
+const norm = (a) => Math.hypot(a.x, a.y, a.z);
+const unit = (a) => scale(a, 1 / (norm(a) || 1));
+const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const vec = (o) => (o && o.x != null ? { x: o.x, y: o.y, z: o.z } : null);
+
+// Learns whether a raw signal agrees or disagrees in sign with a GPS-derived reference.
+class SignLearner {
+  constructor(initial) { this.sign = initial; this.score = 0; this.n = 0; this.locked = false; }
+  add(raw, ref, weight) {
+    if (!raw || !ref) return;
+    this.score += Math.sign(raw * ref) * weight; this.n += 1;
+    if (this.n >= 8 && Math.abs(this.score) >= 3) {
+      const s = Math.sign(this.score);
+      if (s !== this.sign) this.sign = s;
+      this.locked = true;
+    }
+  }
+}
+
+export class Sensors {
+  constructor() {
+    this.listeners = new Set();
+    // GPS
+    this.watchId = null;
+    this.fix = null;            // last accepted fix
+    this.lastFixAt = 0;
+    this.speedEma = new Ema(1.2);
+    this.speedKmh = null;
+    this.heading = null;
+    // motion
+    this.motionOn = false;
+    this.motionAvailable = false;
+    this.g0 = null; this.u = null; this.f = null; this.r = null; this.conv = 1;
+    this.lonEma = new Ema(0.25); this.latEma = new Ema(0.25);
+    this.lonAvg = new WindowAvg(500); this.latAvg = new WindowAvg(500);
+    this.yawAvg = new WindowAvg(500);
+    this.tiltEma = new Ema(1.0); this.gradeAvg = new WindowAvg(3000);
+    this.gradeBias = 0;
+    this.gravEma = null;
+    this.lon = 0; this.lat = 0; this.yaw = 0; this.grade = 0;
+    this.lonPeak = 0; this.latPeak = 0;          // 0.5 s averages, for maxima
+    this.interval = { lon: 0, lat: 0, yaw: 0, n: 0 };
+    this.calib = null;
+    this.signs = this.loadSigns();
+    this.altHist = [];
+    // wake lock
+    this.wakeLock = null; this.wakeVideo = null; this.wantWake = false;
+    this.onMotion = this.onMotion.bind(this);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.wantWake) this.requestWake().catch(() => {});
+    });
+  }
+
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  emit(type, data) { for (const fn of this.listeners) fn(type, data); }
+
+  loadSigns() {
+    try { const s = JSON.parse(localStorage.getItem(SIGN_KEY)); if (s && s.lon) return s; } catch (e) { /* ignore */ }
+    return null;
+  }
+  saveSigns() {
+    try {
+      localStorage.setItem(SIGN_KEY, JSON.stringify({ lon: this.sLon.sign, lat: this.sLat.sign, yaw: this.sYaw.sign }));
+    } catch (e) { /* ignore */ }
+  }
+
+  // ---------- permissions (must start inside a tap) ----------
+
+  // iOS asks for motion access through a prompt that only opens from a tap.
+  requestMotion() {
+    const DME = window.DeviceMotionEvent;
+    if (!DME) return Promise.resolve(false);
+    if (typeof DME.requestPermission === 'function') {
+      return DME.requestPermission().then((r) => r === 'granted').catch(() => false);
+    }
+    return Promise.resolve(true);
+  }
+
+  startMotion() {
+    if (this.motionOn) return;
+    window.addEventListener('devicemotion', this.onMotion);
+    this.motionOn = true;
+  }
+
+  // First position; resolves with the accuracy in metres.
+  requestGps() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) { reject(new Error('unsupported')); return; }
+      navigator.geolocation.getCurrentPosition(
+        (p) => { this.onFix(p); this.startGps(); resolve(p.coords.accuracy); },
+        (e) => reject(e),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+      );
+    });
+  }
+
+  startGps() {
+    if (this.watchId !== null || !navigator.geolocation) return;
+    this.watchId = navigator.geolocation.watchPosition(
+      (p) => this.onFix(p),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    );
+  }
+
+  async requestWake() {
+    this.wantWake = true;
+    if ('wakeLock' in navigator) {
+      try {
+        this.wakeLock = await navigator.wakeLock.request('screen');
+        this.wakeLock.addEventListener('release', () => { this.wakeLock = null; });
+        return 'wakelock';
+      } catch (e) { /* fall back to the video below */ }
+    }
+    // Fallback: a muted looping video keeps iOS from dimming the screen.
+    if (!this.wakeVideo) {
+      const v = document.createElement('video');
+      v.src = 'img/keepawake.mp4';
+      v.muted = true; v.loop = true; v.playsInline = true;
+      v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+      v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;left:0;top:0';
+      document.body.appendChild(v);
+      this.wakeVideo = v;
+    }
+    await this.wakeVideo.play();
+    return 'video';
+  }
+
+  get wakeActive() { return !!this.wakeLock || !!(this.wakeVideo && !this.wakeVideo.paused); }
+
+  // ---------- calibration (parked) ----------
+
+  // Collects ~1.5 s of motion; resolves true when the phone was still.
+  calibrate(ms = 1500) {
+    return new Promise((resolve) => {
+      this.calib = { samples: [], until: performance.now() + ms, resolve };
+      setTimeout(() => this.finishCalib(), ms + 600);
+    });
+  }
+
+  finishCalib() {
+    const c = this.calib; if (!c) return;
+    this.calib = null;
+    const s = c.samples;
+    if (s.length < 10) { c.resolve({ ok: false, reason: 'nodata' }); return; }
+    const mean = s.reduce((a, v) => ({ x: a.x + v.x / s.length, y: a.y + v.y / s.length, z: a.z + v.z / s.length }), { x: 0, y: 0, z: 0 });
+    const sd = Math.sqrt(s.reduce((a, v) => a + norm(sub(v, mean)) ** 2, 0) / s.length);
+    if (sd > 0.35 || Math.abs(norm(mean) - G0) > 1.5) { c.resolve({ ok: false, reason: 'moving' }); return; }
+    this.setGravity(mean);
+    c.resolve({ ok: true });
+  }
+
+  setGravity(g) {
+    this.g0 = g;
+    this.u = unit(g);
+    // Vehicle forward: the direction out of the back of the phone (it faces the
+    // driver), levelled. A phone lying flat uses its top edge instead.
+    const back = { x: 0, y: 0, z: -1 };
+    let f = sub(back, scale(this.u, dot(back, this.u)));
+    if (norm(f) < 0.3) { const top = { x: 0, y: 1, z: 0 }; f = sub(top, scale(this.u, dot(top, this.u))); }
+    this.f = unit(f);
+    this.r = cross(this.f, this.u);
+    // Which way the browser reports gravity: with the phone upright or face up,
+    // the top edge / screen point up, so a positive reading there means the
+    // W3C convention (+1); iOS Safari has historically reported the opposite.
+    this.conv = g.y + g.z >= 0 ? 1 : -1;
+    const saved = this.signs;
+    this.sLon = new SignLearner(saved ? saved.lon : this.conv);
+    this.sLat = new SignLearner(saved ? saved.lat : 1);
+    this.sYaw = new SignLearner(saved ? saved.yaw : -this.conv);
+    this.gradeBias = 0;
+  }
+
+  // ---------- motion ----------
+
+  onMotion(e) {
+    const ai = vec(e.accelerationIncludingGravity);
+    if (!ai) return;
+    this.motionAvailable = true;
+    const t = performance.now();
+    if (this.calib && t <= this.calib.until) this.calib.samples.push(ai);
+    if (!this.u) return;
+
+    const al = vec(e.acceleration);
+    // gravity as the phone sees it now (moves with the car on hills)
+    let grav;
+    if (al) grav = sub(ai, al);
+    else {
+      this.gravEma = this.gravEma || { x: new Ema(1), y: new Ema(1), z: new Ema(1) };
+      grav = { x: this.gravEma.x.push(ai.x, t), y: this.gravEma.y.push(ai.y, t), z: this.gravEma.z.push(ai.z, t) };
+    }
+    const lin = al || sub(ai, this.g0);
+
+    const lonRaw = dot(lin, this.f) / G0;
+    const latRaw = dot(lin, this.r) / G0;
+    const rr = e.rotationRate;
+    const w = rr ? { x: rr.beta || 0, y: rr.gamma || 0, z: rr.alpha || 0 } : { x: 0, y: 0, z: 0 };
+    const yawRaw = dot(w, this.u);
+
+    this.interval.lon += lonRaw; this.interval.lat += latRaw; this.interval.yaw += yawRaw; this.interval.n += 1;
+
+    this.lon = this.lonEma.push(this.sLon.sign * lonRaw, t);
+    this.lat = this.latEma.push(this.sLat.sign * latRaw, t);
+    this.lonPeak = this.lonAvg.push(this.sLon.sign * lonRaw, t);
+    this.latPeak = this.latAvg.push(this.sLat.sign * latRaw, t);
+    this.yaw = this.yawAvg.push(this.sYaw.sign * yawRaw, t);
+
+    // Grade from the pitch of the gravity vector along the forward axis.
+    // f is level at calibration, so this reads 0 % where the car was parked;
+    // GPS altitude corrects that zero while driving (updateGradeBias).
+    const sinT = clamp(-this.sLon.sign * dot(unit(grav), this.f), -0.6, 0.6);
+    const tilt = Math.tan(Math.asin(sinT)) * 100;
+    this.tilt = this.tiltEma.push(tilt, t);
+    this.grade = this.gradeAvg.push(this.tilt + this.gradeBias, t);
+  }
+
+  // ---------- GPS ----------
+
+  onFix(p) {
+    const c = p.coords;
+    const t = p.timestamp || Date.now();
+    if (c.accuracy > 50) { this.emit('poorfix', c.accuracy); return; }
+    const prev = this.fix;
+    let mps = c.speed != null && c.speed >= 0 ? c.speed : null;
+    let hdg = c.heading != null && !isNaN(c.heading) && c.heading >= 0 ? c.heading : null;
+    const fix = { t, la: c.latitude, lo: c.longitude, al: c.altitude, aac: c.altitudeAccuracy, ac: c.accuracy, mps, hdg };
+    if (prev) {
+      const dt = (t - prev.t) / 1000;
+      if (dt <= 0) return;
+      const d = haversine(prev.la, prev.lo, fix.la, fix.lo);
+      if (mps === null && dt < 5) mps = d / dt;
+      fix.mps = mps;
+      if (dt < 3) this.learn(prev, fix, dt);
+    }
+    this.fix = fix;
+    this.lastFixAt = Date.now();
+    this.speedKmh = this.speedEma.push((mps || 0) * 3.6, t);
+    if (this.speedKmh < 0.8) this.speedKmh = 0;
+    this.heading = hdg;
+    this.updateGradeBias(fix);
+    this.interval = { lon: 0, lat: 0, yaw: 0, n: 0 };
+    this.emit('fix', fix);
+  }
+
+  learn(prev, fix, dt) {
+    if (!this.sLon || !this.interval.n) return;
+    const n = this.interval.n;
+    const L = this.interval.lon / n, Lt = this.interval.lat / n, Y = this.interval.yaw / n;
+    if (prev.mps != null && fix.mps != null && fix.mps > 3) {
+      const dv = (fix.mps - prev.mps) / dt / G0;
+      if (Math.abs(dv) > 0.05) this.sLon.add(L, dv, Math.min(Math.abs(dv), 0.3) * 10);
+    }
+    if (prev.hdg != null && fix.hdg != null && fix.mps > 4) {
+      const psi = wrap180(fix.hdg - prev.hdg) / dt;           // deg/s, + = turning right
+      if (Math.abs(psi) > 3 && Math.abs(psi) < 60) {
+        this.sYaw.add(Y, psi, 1);
+        const ac = fix.mps * psi * Math.PI / 180 / G0;          // centripetal, + = right
+        if (Math.abs(ac) > 0.05) this.sLat.add(Lt, ac, 1);
+      }
+    }
+    if (this.sLon.locked || this.sLat.locked || this.sYaw.locked) this.saveSigns();
+  }
+
+  // Keeps the tilt-based grade honest using GPS altitude over ~80 m.
+  updateGradeBias(fix) {
+    if (fix.al == null || (fix.aac != null && fix.aac > 15)) return;
+    const h = this.altHist;
+    const last = h[h.length - 1];
+    const dist = last ? last.d + haversine(last.la, last.lo, fix.la, fix.lo) : 0;
+    h.push({ d: dist, al: fix.al, la: fix.la, lo: fix.lo, tilt: this.tilt || 0 });
+    while (h.length > 2 && h[h.length - 1].d - h[1].d > 80) h.shift();
+    const a = h[0], b = h[h.length - 1];
+    if (b.d - a.d > 60) {
+      const gpsGrade = (b.al - a.al) / (b.d - a.d) * 100;
+      const tiltMean = h.reduce((s, x) => s + x.tilt, 0) / h.length;
+      this.gradeBias += 0.08 * (gpsGrade - tiltMean - this.gradeBias);
+    }
+  }
+
+  get gpsLost() { return !this.fix || Date.now() - this.lastFixAt > 5000; }
+  get calibrated() { return !!this.u; }
+  // Without GPS altitude the grade comes from the phone's tilt alone.
+  resetGradeHistory() { this.altHist = []; }
+}
+
+export const sensors = new Sensors();

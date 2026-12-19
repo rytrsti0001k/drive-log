@@ -1,0 +1,16 @@
+@font-face { font-family: 'Michroma'; src: url('../fonts/michroma-latin-400-normal.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Share Tech Mono'; src: url('../fonts/share-tech-mono-latin-400-normal.woff2') format('woff2'); font-display: swap; }
+/* Shell around the 390 × 844 design screens. */
+html, body { margin: 0; height: 100%; background: #F4F6F8; }
+body {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex; justify-content: center; align-items: flex-start;
+  overflow: hidden; overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body.scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#stage { width: 390px; flex-shrink: 0; }
+.screen a { color: inherit; }
+input { -webkit-user-select: text; user-select: text; }
