@@ -1,5 +1,5 @@
 // Offline support: keep the app files on the phone so it starts without a signal.
-const VERSION = 'drive-log-v2';
+const VERSION = 'drive-log-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/screens.css',

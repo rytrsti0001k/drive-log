@@ -20,6 +20,16 @@ const LOST_STOPPED_MS = 60000;    // while stopped (last speed under 5 km/h)
 const POOR_GRACE_MS = 20000;      // extra time while poor-accuracy fixes still arrive
 const WATCHDOG_MS = 15000;        // restart the position watch after this long with no callback at all
 
+// Speed between GPS fixes. The browser cannot ask for positions more often
+// (iPhone sends about one per second, a little late), so speed changes are
+// filled in from the accelerometer: a small Kalman filter integrates the
+// forward acceleration (~60 times a second) and corrects speed and sensor bias
+// with every GPS speed reading, compared at the time the reading was taken.
+const KF_ACC_SD = 0.6;            // m/s² noise of the forward acceleration
+const KF_BIAS_SD = 0.03;          // m/s² per √s drift of the accelerometer bias
+const KF_GPS_SD = 0.35;           // m/s noise of a GPS speed reading
+const STILL_G = 0.05;             // below this forward G a standing car stays at 0
+
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const scale = (a, k) => ({ x: a.x * k, y: a.y * k, z: a.z * k });
@@ -52,8 +62,11 @@ export class Sensors {
     this.lastSeenAt = 0;        // any position, including poor accuracy
     this.lastCallbackAt = 0;    // any answer from the watch, including errors
     this.watchdog = null;
-    this.speedEma = new Ema(1.2);
+    this.speedEma = new Ema(0.5);   // used only while the accelerometer is unavailable
     this.speedKmh = null;
+    this.rawKmh = null;             // last GPS speed reading
+    this.kf = null;                 // { v, b, P: [pvv, pvb, pbb], t, hist: [[epoch ms, v]] }
+    this.still = false;             // the recorder has detected a stop
     this.heading = null;
     // motion
     this.motionOn = false;
@@ -246,6 +259,7 @@ export class Sensors {
     this.lonPeak = this.lonAvg.push(this.sLon.sign * lonRaw, t);
     this.latPeak = this.latAvg.push(this.sLat.sign * latRaw, t);
     this.yaw = this.yawAvg.push(this.sYaw.sign * yawRaw, t);
+    this.kfPredict(this.sLon.sign * lonRaw * G0, t);
 
     // Grade from the pitch of the gravity vector along the forward axis.
     // f is level at calibration, so this reads 0 % where the car was parked;
@@ -277,8 +291,11 @@ export class Sensors {
     }
     this.fix = fix;
     this.lastFixAt = Date.now();
-    this.speedKmh = this.speedEma.push((mps || 0) * 3.6, t);
-    if (this.speedKmh < 0.8) this.speedKmh = 0;
+    this.rawKmh = mps == null ? null : mps * 3.6;
+    const ema = this.speedEma.push((mps || 0) * 3.6, t);
+    if (this.fusing()) { if (mps != null) this.kfUpdate(mps, t, c.accuracy); }
+    else { this.kf = null; this.speedKmh = ema < 0.8 ? 0 : ema; }
+    if (!this.kf && mps != null) this.kfInit(mps);
     this.heading = hdg;
     this.updateGradeBias(fix);
     this.interval = { lon: 0, lat: 0, yaw: 0, n: 0 };
@@ -303,6 +320,62 @@ export class Sensors {
     }
     if (this.sLon.locked || this.sLat.locked || this.sYaw.locked) this.saveSigns();
   }
+
+  // ---------- speed fusion ----------
+
+  // Fusion needs the forward axis and its sign learned from earlier driving.
+  fusing() {
+    return !!(this.kf && this.u && this.sLon && (this.sLon.locked || this.signs)
+      && performance.now() - this.kf.t < 1000);
+  }
+
+  kfInit(mps) {
+    this.kf = { v: mps, b: 0, P: [1, 0, 0.25], t: performance.now(), hist: [] };
+  }
+
+  kfPredict(a, t) {
+    const k = this.kf;
+    if (!k) return;
+    const dt = Math.min(0.1, Math.max(0, (t - k.t) / 1000));
+    k.t = t;
+    if (!dt) return;
+    const standing = (this.still || (this.rawKmh != null && this.rawKmh < 1)) && Math.abs(this.lon) < STILL_G;
+    if (standing) k.v += (0 - k.v) * (1 - Math.exp(-dt / 0.3));    // hold a standing car at 0
+    else k.v += (a - k.b) * dt;
+    if (k.v < 0) k.v = 0;
+    const [pvv, pvb, pbb] = k.P;
+    // P = F P Fᵀ + Q with F = [[1, -dt], [0, 1]]
+    k.P = [
+      pvv - 2 * dt * pvb + dt * dt * pbb + (KF_ACC_SD * dt) ** 2,
+      pvb - dt * pbb,
+      pbb + KF_BIAS_SD ** 2 * dt,
+    ];
+    const now = Date.now(), h = k.hist;
+    if (!h.length || now - h[h.length - 1][0] >= 50) { h.push([now, k.v]); if (h.length > 80) h.shift(); }
+    if (this.fusing()) { const kmh = k.v * 3.6; this.speedKmh = kmh < 0.8 ? 0 : kmh; }
+  }
+
+  kfUpdate(mps, tFix, acc) {
+    const k = this.kf, h = k.hist;
+    // fused speed at the moment the GPS reading was taken
+    let vThen = k.v;
+    for (let i = h.length - 1; i > 0; i--) {
+      if (h[i - 1][0] <= tFix) {
+        const [t0, v0] = h[i - 1], [t1, v1] = h[i];
+        vThen = t1 > t0 ? v0 + (v1 - v0) * Math.min(1, (tFix - t0) / (t1 - t0)) : v1;
+        break;
+      }
+    }
+    const R = (KF_GPS_SD * (acc > 20 ? 2 : 1)) ** 2;
+    const [pvv, pvb, pbb] = k.P;
+    const S = pvv + R, kv = pvv / S, kb = pvb / S, y = mps - vThen;
+    k.v = Math.max(0, k.v + kv * y);
+    k.b = clamp(k.b + kb * y, -1.5, 1.5);
+    k.P = [(1 - kv) * pvv, (1 - kv) * pvb, pbb - kb * pvb];
+    const kmh = k.v * 3.6; this.speedKmh = kmh < 0.8 ? 0 : kmh;
+  }
+
+  holdStill(on) { this.still = on; }
 
   // Keeps the tilt-based grade honest using GPS altitude over ~80 m.
   updateGradeBias(fix) {

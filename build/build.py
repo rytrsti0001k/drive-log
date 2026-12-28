@@ -205,6 +205,37 @@ SCREENS = [
 ]
 
 
+def inertial_gmap(t):
+    """G-maps show the force the driver feels (accelerating pushes the dot back,
+    braking pushes it forward, a right turn pushes it left), so the axis labels
+    swap ends compared with the design file."""
+    t = rep(t, '<text x="150" y="31">ACCEL</text><text x="150" y="279">BRAKE</text>',
+            '<text x="150" y="31">BRAKE</text><text x="150" y="279">ACCEL</text>', count=None)
+    t = re.sub(r'(<text x="26" y="155" transform="rotate\(-90 26 150\)">)LEFT(</text>)', r'\1RIGHT\2', t)
+    t = re.sub(r'(<text x="274" y="155" transform="rotate\(90 274 150\)">)RIGHT(</text>)', r'\1LEFT\2', t)
+    t = rep(t, '<text x="158" y="50">加速</text><text x="158" y="266">減速</text><text x="36" y="142">左</text><text x="250" y="142">右</text>',
+            '<text x="158" y="50">減速</text><text x="158" y="266">加速</text><text x="36" y="142">右</text><text x="250" y="142">左</text>', count=None)
+    return t
+
+
+LIVE_TIME_OLD = ("<span style=\"font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #4A525C\">TIME 経過</span>\n"
+                 "<span style=\"font-size: 19px; line-height: 1.6\">${v.timeText}</span>")
+LIVE_TIME_NEW = ("<span style=\"font-family: 'Share Tech Mono', 'Noto Sans JP', monospace; font-size: 11px; color: #4A525C\">DRIVE 運転</span>\n"
+                 "<span style=\"font-size: 19px; line-height: 1.6\">${v.timeText}</span>\n"
+                 "<span style=\"font-family: 'Share Tech Mono', monospace; font-size: 10px; line-height: 1.2; color: #4A525C; white-space: nowrap\">TOTAL ${v.totalText}</span>")
+RESULT_TIME_OLD = ("TIME 走行時間</span>\n<span style=\"font-size: 22px; line-height: 1.5\">${v.timeText}</span>\n"
+                   "<span style=\"font-family: 'Noto Sans JP', sans-serif; font-size: 11px; color: #4A525C\">休憩を除く</span>")
+RESULT_TIME_NEW = ("TIME 運転時間</span>\n<span style=\"font-size: 22px; line-height: 1.5\">${v.timeText}</span>\n"
+                   "<span style=\"font-family: 'Noto Sans JP', sans-serif; font-size: 11px; color: #4A525C\">合計 ${v.totalText}（停車・休憩含む）</span>")
+
+
+def two_times(t):
+    """Driving time (stops and pauses excluded) plus the total time since the start."""
+    t = rep(t, LIVE_TIME_OLD, LIVE_TIME_NEW, count=None)
+    t = rep(t, LIVE_TIME_OLD.replace("'Share Tech Mono', monospace", "'Share Tech Mono', 'Noto Sans JP', monospace"), LIVE_TIME_NEW, count=None)
+    return rep(t, RESULT_TIME_OLD, RESULT_TIME_NEW, count=None)
+
+
 def convert(t):
     body = t[t.index('</helmet>') + len('</helmet>'):t.index('</x-dc>')].strip()
     for k, v in BLOBS.items():
@@ -239,7 +270,7 @@ def main():
             if line and line not in seen and not line.startswith(('body{', 'a{', '@media')):
                 seen.add(line)
                 css.append(line)
-        t = fix(t)
+        t = two_times(inertial_gmap(fix(t)))
         body = convert(t)
         out.append(f'T.{name} = (v) => `{body}`;')
     css.append('@media (prefers-reduced-motion: reduce){.screen *{animation:none !important}}')

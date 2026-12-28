@@ -10,6 +10,8 @@ body {
 }
 body.scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; }
 #stage { width: var(--sw, 390px); }
+.screen { position: relative; }
+.autostop { position: absolute; inset: 0; z-index: 6; pointer-events: none; display: flex; align-items: center; justify-content: center; background: rgba(244, 246, 248, 0.35); }
 
 /* Stretch each fixed screen to the phone's edges (values set by fit() in app.js). */
 body:not(.scroll) .screen > div:first-child { width: var(--sw) !important; height: var(--sh) !important; }

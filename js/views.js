@@ -89,21 +89,23 @@ function taMarks(avg, mx) {
   };
 }
 
-// G-map card: 0.5 G at the outer guide ring (220 px per G), accel up, right to the right.
+// G-map card: 0.5 G at the outer guide ring (220 px per G). The dot shows the
+// force the driver feels: accelerating moves it back (down), braking forward
+// (up), a right turn to the left.
 function envPoints(env, scale, minG) {
   const n = env.length;
   return env.map((g, i) => {
     const a = i * 2 * Math.PI / n, r = clamp(Math.max(g, minG), 0, 0.6) * scale;
-    return `${(150 + r * Math.cos(a)).toFixed(1)},${(150 - r * Math.sin(a)).toFixed(1)}`;
+    return `${(150 - r * Math.cos(a)).toFixed(1)},${(150 + r * Math.sin(a)).toFixed(1)}`;
   }).join(' ');
 }
 function gcard(env) {
   const lon = sensors.lon || 0, lat = sensors.lat || 0;
   const mag = Math.hypot(lon, lat), k = mag > 0.62 ? 0.62 / mag : 1;
-  const gx = +(150 + lat * k * 220).toFixed(1), gy = +(150 - lon * k * 220).toFixed(1);
+  const gx = +(150 - lat * k * 220).toFixed(1), gy = +(150 + lon * k * 220).toFixed(1);
   let gArc = 'M0 0';
   if (mag > 0.03) {
-    const a = Math.atan2(-lon, lat), s = 8.5 * Math.PI / 180;
+    const a = Math.atan2(lon, -lat), s = 8.5 * Math.PI / 180;
     const p = (t) => `${(150 + 124 * Math.cos(t)).toFixed(1)} ${(150 + 124 * Math.sin(t)).toFixed(1)}`;
     gArc = `M${p(a - s)}A124 124 0 0 1 ${p(a + s)}`;
   }
@@ -129,6 +131,7 @@ function liveCommon(now) {
   return {
     keys: keys(2),
     timeText: fmtMinSec(recorder.movingMs(now)),
+    totalText: fmtMinSec(recorder.totalMs(now)),
     avgText: avg.toFixed(1),
     maxText: String(Math.round(mx)),
     ...gcard(d && d.env),
@@ -211,6 +214,7 @@ export function vPaused() {
     gpsColor: lost ? '#D4322C' : '#1F56E0',
     gpsLabel: lost ? 'GPS DISCONNECTED' : 'GPS ACCEPTED',
     timeText: fmtMinSec(recorder.movingMs(now)),
+    totalText: fmtMinSec(recorder.totalMs(now)),
     avgText: recorder.avgKmh(now).toFixed(1),
     maxText: String(Math.round(d ? d.stats.maxKmh : 0)),
   };
@@ -220,8 +224,12 @@ export function vPaused() {
 
 export function summarize(d) {
   const end = d.endedAt || Date.now();
-  const restMs = d.rests.reduce((s, r) => s + ((r.t1 || end) - r.t0), 0);
-  const movingMs = Math.max(0, end - d.startedAt - restMs);
+  // Driving time leaves out automatic stops (traffic lights) and manual pauses.
+  const span = (r) => Math.max(0, (r.t1 || end) - r.t0);
+  const restMs = d.rests.reduce((s, r) => s + span(r), 0);
+  const stopMs = d.rests.filter((r) => r.auto).reduce((s, r) => s + span(r), 0);
+  const totalMs = Math.max(0, end - d.startedAt);
+  const movingMs = Math.max(0, totalMs - restMs);
   const s = d.stats;
   const h = movingMs / 3600000;
   // altitude: smoothed, with a 2 m dead band so GPS noise does not count as climbing
@@ -234,7 +242,7 @@ export function summarize(d) {
     for (const a of sm) { if (a - ref > 2) { climb += a - ref; ref = a; } else if (ref - a > 2) ref = a; }
   }
   return {
-    distKm: s.distM / 1000, estKm: s.estM / 1000, movingMs, restMs,
+    distKm: s.distM / 1000, estKm: s.estM / 1000, movingMs, totalMs, restMs, stopMs, pauseMs: restMs - stopMs,
     avg: h > 0.0003 ? s.distM / 1000 / h : 0, max: s.maxKmh,
     gAccel: s.maxAccel, gBrake: s.maxBrake, gLeft: s.maxLeft, gRight: s.maxRight,
     gMax: Math.max(s.maxAccel, s.maxBrake, s.maxLeft, s.maxRight),
@@ -312,7 +320,7 @@ function gDots(d) {
   const strong = d.g.filter((x) => Math.hypot(x[1], x[2]) > 0.05);
   const step = Math.max(1, Math.ceil(strong.length / 60));
   return strong.filter((_, i) => i % step === 0)
-    .map((x) => `<circle cx="${(150 + clamp(x[2], -0.6, 0.6) * 240).toFixed(1)}" cy="${(150 - clamp(x[1], -0.6, 0.6) * 240).toFixed(1)}" r="3"></circle>`).join('');
+    .map((x) => `<circle cx="${(150 - clamp(x[2], -0.6, 0.6) * 240).toFixed(1)}" cy="${(150 + clamp(x[1], -0.6, 0.6) * 240).toFixed(1)}" r="3"></circle>`).join('');
 }
 
 export function vResult(ui) {
@@ -320,12 +328,12 @@ export function vResult(ui) {
   if (!d) return null;
   const sum = summarize(d);
   const title = d.title || defaultTitle(d.startedAt);
-  const restMin = Math.round(sum.restMs / 60000);
+  const stopMin = Math.round(sum.stopMs / 60000), pauseMin = Math.round(sum.pauseMs / 60000);
   const distKm = sum.distKm;
   return {
     titleText: escapeHtml(title),
     defaultTitle: defaultTitle(d.startedAt),
-    subText: `${dateDotWd(d.startedAt)} ${hhmm(d.startedAt)} – ${hhmm(d.endedAt || Date.now())}${restMin ? ` / 休憩 ${restMin}分` : ''}`,
+    subText: `${dateDotWd(d.startedAt)} ${hhmm(d.startedAt)} – ${hhmm(d.endedAt || Date.now())}${stopMin ? ` / 停車 ${stopMin}分` : ''}${pauseMin ? ` / 休憩 ${pauseMin}分` : ''}`,
     editing: !!ui.editing,
     draft: escapeHtml(ui.draft ?? d.title ?? ''),
     gapText: sum.gapMs >= 1000 ? `破線：GPS途絶 ${Math.floor(sum.gapMs / 60000)}分${Math.round(sum.gapMs / 1000) % 60}秒` : '',
@@ -333,6 +341,7 @@ export function vResult(ui) {
     distText: distKm.toFixed(1),
     estText: sum.estKm >= 0.05 ? `うち推定 ${sum.estKm.toFixed(1)} km` : '',
     timeText: fmtDuration(sum.movingMs),
+    totalText: fmtDuration(sum.totalMs),
     avgText: sum.avg.toFixed(1),
     maxText: String(Math.round(sum.max)),
     gEnv: envPoints(d.env, 240, 0.02),

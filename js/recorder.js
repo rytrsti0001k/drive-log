@@ -11,6 +11,10 @@ const GAP_MS = 12000;         // a fix older than this is not used as the starti
 const TA_ON_KMH = 100, TA_ON_MS = 10000;
 const TA_OFF_KMH = 80, TA_OFF_MS = 20000;
 const ENV_BINS = 12;
+// Automatic stop (traffic lights and the like): 0 km/h for STOP_MS pauses the
+// driving time; 1 km/h or more resumes it.
+const STOP_MS = 3000;
+const RESUME_KMH = 1;
 
 function newDrive(now) {
   return {
@@ -21,7 +25,7 @@ function newDrive(now) {
     complete: false,
     points: [],                 // {t, la, lo, v(km/h), al, f: 0 | 1 after GPS gap | 2 after pause}
     g: [],                      // [t, lon G, lat G]
-    rests: [],                  // {t0, t1}
+    rests: [],                  // {t0, t1, auto?: true for automatic stops}
     env: new Array(ENV_BINS).fill(0),
     stats: {
       distM: 0, estM: 0, maxKmh: 0,
@@ -37,6 +41,7 @@ export class Recorder {
     this.drive = null;
     this.ta = { active: false, since: 0, above: null, below: null };
     this.lost = false; this.lostSince = 0;
+    this.autoStopped = false; this.stillSince = null;
     this.nextFlag = 0;
     this.lastGStore = 0; this.lastSave = 0;
     this.timer = null;
@@ -54,6 +59,7 @@ export class Recorder {
     this.state = 'recording';
     this.ta = { active: false, since: 0, above: null, below: null };
     this.lost = false; this.nextFlag = 0;
+    this.autoStopped = false; this.stillSince = null;
     sensors.resetGradeHistory();
     if (sensors.fix && now - sensors.lastFixAt < GAP_MS) this.addPoint(sensors.fix);
     this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -63,6 +69,7 @@ export class Recorder {
   pause() {
     if (this.state !== 'recording') return;
     const now = Date.now();
+    this.closeAutoStop(now);
     this.endTransAm(now);
     this.drive.rests.push({ t0: now, t1: null });
     this.state = 'paused';
@@ -75,6 +82,7 @@ export class Recorder {
     const r = this.drive.rests[this.drive.rests.length - 1];
     if (r && !r.t1) r.t1 = Date.now();
     this.state = 'recording';
+    this.stillSince = null;
     this.save();
   }
 
@@ -82,6 +90,7 @@ export class Recorder {
     if (!this.active) return null;
     const now = Date.now();
     if (this.state === 'paused') this.resume();
+    this.closeAutoStop(now);
     this.endTransAm(now);
     if (this.lost) this.drive.stats.gapMs += now - this.lostSince;
     clearInterval(this.timer); this.timer = null;
@@ -98,7 +107,9 @@ export class Recorder {
   restMs(now = Date.now()) {
     return this.drive ? this.drive.rests.reduce((s, r) => s + ((r.t1 || now) - r.t0), 0) : 0;
   }
+  // Driving time: stops and pauses left out. Total: from the start, everything included.
   movingMs(now = Date.now()) { return this.drive ? now - this.drive.startedAt - this.restMs(now) : 0; }
+  totalMs(now = Date.now()) { return this.drive ? now - this.drive.startedAt : 0; }
   currentRestMs(now = Date.now()) {
     const r = this.drive && this.drive.rests[this.drive.rests.length - 1];
     return r && !r.t1 ? now - r.t0 : 0;
@@ -168,8 +179,41 @@ export class Recorder {
         this.lastGStore = now;
       }
       this.transAm(now, lost ? null : sensors.speedKmh);
+      this.autoStop(now, lost);
     }
     if (now - this.lastSave >= SAVE_MS) this.save();
+  }
+
+  // ---------- automatic stop ----------
+
+  autoStop(now, lost) {
+    const kmh = sensors.speedKmh || 0;
+    if (!this.autoStopped) {
+      // iPhone may stop sending positions once the car stands still, so a slow
+      // last reading followed by silence also counts as stopped.
+      const silentSlow = now - sensors.lastFixAt > 4000 && (sensors.rawKmh ?? 99) < 3;
+      const still = !lost && (kmh < 0.8 || silentSlow);
+      if (!still) { this.stillSince = null; return; }
+      if (this.stillSince == null) this.stillSince = now;
+      if (now - this.stillSince >= STOP_MS) {
+        // the stop began when the car reached 0 km/h, not 3 s later
+        this.endTransAm(this.stillSince);
+        this.drive.rests.push({ t0: this.stillSince, t1: null, auto: true });
+        this.autoStopped = true;
+        sensors.holdStill(true);
+        this.save();
+      }
+      return;
+    }
+    if (kmh >= RESUME_KMH) { this.closeAutoStop(now); this.save(); }
+  }
+
+  closeAutoStop(now) {
+    if (!this.autoStopped) return;
+    const r = this.drive.rests[this.drive.rests.length - 1];
+    if (r && r.auto && !r.t1) r.t1 = now;
+    this.autoStopped = false; this.stillSince = null;
+    sensors.holdStill(false);
   }
 
   transAm(now, kmh) {

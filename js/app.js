@@ -6,6 +6,7 @@ import { recorder, recoverUnfinished } from './recorder.js';
 import { getDrive, putDrive, deleteDrive, allDrives, requestPersistence } from './store.js';
 import { vMain, vRecording, vGpsLost, vTransAm, vPaused, vResult, vHistory } from './views.js';
 import { morph } from './morph.js';
+import { fmtMinSec } from './util.js';
 import { layout } from './layout.js';
 
 const stage = document.getElementById('stage');
@@ -52,13 +53,29 @@ const VALS = {
   TransAm: () => vTransAm(ui), Paused: () => vPaused(ui), Result: () => vResult(ui), History: () => vHistory(ui),
 };
 
+// Shown over the live screens while the car stands still (automatic stop).
+// It lets taps through, so HOLD and END still work underneath.
+function stopOverlay() {
+  if (ui.screen !== 'Live' || recorder.state !== 'recording' || !recorder.autoStopped) return '';
+  return `<div class="autostop" role="status" aria-live="polite">
+<div style="filter: drop-shadow(6px 6px 0 #8C96A1); animation: popIn .18s ease-out both">
+<div style="width: 260px; box-sizing: border-box; background: #FFFFFF; border-top: 6px solid #1F56E0; padding: 16px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px)">
+<div style="font-family: 'Share Tech Mono', monospace; font-size: 12px; color: #4A525C; letter-spacing: 0.14em">AUTO STOP</div>
+<div style="font-family: 'Noto Sans JP', sans-serif; font-size: 30px; font-weight: 700; color: #15181C">停車検知</div>
+<div style="font-family: 'Michroma', sans-serif; font-size: 20px; color: #1F56E0">${fmtMinSec(recorder.currentRestMs())}</div>
+<div style="font-family: 'Noto Sans JP', sans-serif; font-size: 12px; line-height: 1.6; color: #4A525C; text-align: center">運転時間を止めています<br>走り出すと自動で再開します</div>
+</div>
+</div>
+</div>`;
+}
+
 let shownTemplate = null;
 function render() {
   const name = currentTemplate();
   if (name !== shownTemplate) fit(SCROLL_SCREENS.has(name));
   const v = VALS[name]();
   if (!v) return;
-  const html = T[name](v);
+  const html = T[name](v) + stopOverlay();
   if (name !== shownTemplate) {
     stage.innerHTML = `<div class="screen" data-screen="${name}">${html}</div>`;
     shownTemplate = name;
